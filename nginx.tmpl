@@ -17,6 +17,15 @@
 {{- $_ := set $globals "sha1_upstream_name" (parseBool (coalesce $globals.Env.SHA1_UPSTREAM_NAME "false")) }}
 {{- $_ := set $globals "default_root_response" (coalesce $globals.Env.DEFAULT_ROOT "404") }}
 {{- $_ := set $globals "trust_downstream_proxy" (parseBool (coalesce $globals.Env.TRUST_DOWNSTREAM_PROXY "true")) }}
+{{- $_ := set $globals "trusted_proxies" (split (replace (coalesce $globals.Env.TRUSTED_PROXIES "") "," " " -1) " ") }}
+{{- $_ := set $globals "has_trusted_proxies" false }}
+{{- range $cidr := $globals.trusted_proxies }}
+    {{- if $cidr }}
+        {{- $_ := set $globals "has_trusted_proxies" true }}
+    {{- end }}
+{{- end }}
+{{- /* none (default without TRUSTED_PROXIES) | trusted (default with them) | all */}}
+{{- $_ := set $globals "trust_x_forwarded_for" (toLower (or $globals.Env.TRUST_X_FORWARDED_FOR (and $globals.has_trusted_proxies "trusted") "none")) }}
 {{- $_ := set $globals "access_log" (or (and (not $globals.Env.DISABLE_ACCESS_LOGS) "access_log /var/log/nginx/access.log vhost;") "") }}
 {{- $_ := set $globals "enable_ipv6" (parseBool (coalesce $globals.Env.ENABLE_IPV6 "false")) }}
 {{- $_ := set $globals "ssl_policy" (or ($globals.Env.SSL_POLICY) "Mozilla-Intermediate") }}
@@ -331,6 +340,31 @@ error_log /dev/stderr;
 resolver {{ $globals.Env.RESOLVERS }};
 {{- end }}
 
+{{- /*
+     * Client IP.  X-Forwarded-For comes from the client and can be forged.
+     * TRUST_X_FORWARDED_FOR decides what is done with it:
+     *   none    - ignored: backends get the TCP peer address;
+     *   trusted - believed only when the request arrives from one of
+     *             TRUSTED_PROXIES: the realip module replaces $remote_addr
+     *             with the client address taken from it;
+     *   all     - passed on, with the TCP peer address appended (the
+     *             upstream nginx-proxy behaviour).
+     * Any other value is treated as none.
+     */}}
+{{- if and (eq $globals.trust_x_forwarded_for "trusted") $globals.has_trusted_proxies }}
+    {{- range $cidr := $globals.trusted_proxies }}
+        {{- if $cidr }}
+set_real_ip_from {{ $cidr }};
+        {{- end }}
+    {{- end }}
+real_ip_header X-Forwarded-For;
+real_ip_recursive on;
+{{- end }}
+
+map "" $proxy_x_forwarded_for {
+    default {{ if eq $globals.trust_x_forwarded_for "all" }}$proxy_add_x_forwarded_for{{ else }}$remote_addr{{ end }};
+}
+
 {{- if (exists "/etc/nginx/proxy.conf") }}
 include /etc/nginx/proxy.conf;
 {{- else }}
@@ -341,7 +375,7 @@ proxy_set_header Host $http_host;
 proxy_set_header Upgrade $http_upgrade;
 proxy_set_header Connection $proxy_connection;
 proxy_set_header X-Real-IP $remote_addr;
-proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+proxy_set_header X-Forwarded-For $proxy_x_forwarded_for;
 proxy_set_header X-Forwarded-Host $proxy_x_forwarded_host;
 proxy_set_header X-Forwarded-Proto $proxy_x_forwarded_proto;
 proxy_set_header X-Forwarded-Ssl $proxy_x_forwarded_ssl;

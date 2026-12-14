@@ -1,3 +1,7 @@
+import pytest
+import re
+
+
 def test_arbitrary_headers_are_passed_on(docker_compose, nginxproxy):
     r = nginxproxy.get("http://web.nginx-proxy.tld/headers", headers={'Foo': 'Bar'})
     assert r.status_code == 200
@@ -11,10 +15,16 @@ def test_X_Forwarded_For_is_generated(docker_compose, nginxproxy):
     assert r.status_code == 200
     assert "X-Forwarded-For:" in r.text
 
-def test_X_Forwarded_For_is_passed_on(docker_compose, nginxproxy):
-    r = nginxproxy.get("http://web.nginx-proxy.tld/headers", headers={'X-Forwarded-For': '1.2.3.4'})
+@pytest.mark.parametrize('header', [
+    'X-Forwarded-For',
+    'X-Real-IP',
+])
+def test_client_supplied_ip_is_replaced(docker_compose, nginxproxy, header):
+    r = nginxproxy.get("http://web.nginx-proxy.tld/headers", headers={header: '1.2.3.4'})
     assert r.status_code == 200
-    assert "X-Forwarded-For: 1.2.3.4, " in r.text
+    assert "1.2.3.4" not in r.text
+    assert re.search(fr'(?m)^(?i:{re.escape(header)}): \S+$', r.text)
+
 
 
 ##### Testing the handling of X-Forwarded-Proto #####

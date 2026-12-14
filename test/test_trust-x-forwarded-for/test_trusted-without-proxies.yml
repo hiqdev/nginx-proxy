@@ -1,0 +1,15 @@
+web:
+  image: web
+  expose:
+    - "80"
+  environment:
+    WEB_PORTS: 80
+    VIRTUAL_HOST: web.nginx-proxy.tld
+
+
+sut:
+  image: nginxproxy/nginx-proxy:test
+  environment:
+    TRUST_X_FORWARDED_FOR: "trusted"
+  volumes:
+    - /var/run/docker.sock:/tmp/docker.sock:ro

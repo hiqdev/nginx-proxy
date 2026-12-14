@@ -1,0 +1,17 @@
+web:
+  image: web
+  expose:
+    - "80"
+  environment:
+    WEB_PORTS: 80
+    VIRTUAL_HOST: web.nginx-proxy.tld
+
+
+sut:
+  image: nginxproxy/nginx-proxy:test
+  environment:
+    # Trusted proxies are listed, but X-Forwarded-For is still not believed.
+    TRUSTED_PROXIES: "172.16.0.0/12,192.168.0.0/16,10.0.0.0/8"
+    TRUST_X_FORWARDED_FOR: "none"
+  volumes:
+    - /var/run/docker.sock:/tmp/docker.sock:ro
