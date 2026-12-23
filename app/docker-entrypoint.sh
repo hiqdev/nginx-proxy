@@ -110,6 +110,18 @@ if [[ $* == 'forego start -r' ]]; then
 
 	_setup_dhparam
 
+	case "${TRUST_X_FORWARDED_FOR,,}" in
+		''|none|all) ;;
+		trusted)
+			if [ -z "${TRUSTED_PROXIES//[, ]/}" ]; then
+				echo 'Warning: TRUST_X_FORWARDED_FOR is "trusted" but TRUSTED_PROXIES is empty; X-Forwarded-For from clients is ignored.' >&2
+			fi
+			;;
+		*)
+			echo "Warning: unknown TRUST_X_FORWARDED_FOR value \"${TRUST_X_FORWARDED_FOR}\" (expected none, trusted or all); treating it as \"none\"." >&2
+			;;
+	esac
+
 	if [ -z "${TRUST_DOWNSTREAM_PROXY}" ]; then
 		cat >&2 <<-EOT
 			Warning: TRUST_DOWNSTREAM_PROXY is not set; defaulting to "true". For security, you should explicitly set TRUST_DOWNSTREAM_PROXY to "false" if there is not a trusted reverse proxy in front of this proxy.

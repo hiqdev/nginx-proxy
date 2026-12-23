@@ -447,12 +447,32 @@ By default, `nginx-proxy` forwards all incoming request headers from the client 
   * `Connection`: Set to `upgrade` if the client sets the `Upgrade` header, otherwise set to `close`. (Keep-alive between `nginx-proxy` and the backend server is not supported.)
   * `Proxy`: Always removed if present. This prevents attackers from using the so-called [httpoxy attack](http://httpoxy.org). There is no legitimate reason for a client to send this header, and there are many vulnerable languages / platforms (`CVE-2016-5385`, `CVE-2016-5386`, `CVE-2016-5387`, `CVE-2016-5388`, `CVE-2016-1000109`, `CVE-2016-1000110`, `CERT-VU#797896`).
   * `X-Real-IP`: Set to the client's IP address.
-  * `X-Forwarded-For`: The client's IP address is appended to the value provided by the client. (If the client did not provide this header, it is set to the client's IP address.)
+  * `X-Forwarded-For`: By default set to the client's IP address, discarding any value provided by the client, so the backend never sees an address the client chose. See [Trusting X-Forwarded-For](#trusting-x-forwarded-for) to change this.
   * `X-Forwarded-Host`: If the client did not provide this header or if the `TRUST_DOWNSTREAM_PROXY` environment variable is set to `false` (see below), this is set to the value of the `Host` header provided by the client. Otherwise, the header is forwarded to the backend server unmodified.
   * `X-Forwarded-Proto`: If the client did not provide this header or if the `TRUST_DOWNSTREAM_PROXY` environment variable is set to `false` (see below), this is set to `http` for plain HTTP connections and `https` for TLS connections. Otherwise, the header is forwarded to the backend server unmodified.
   * `X-Forwarded-Ssl`: Set to `on` if the `X-Forwarded-Proto` header sent to the backend server is `https`, otherwise set to `off`.
   * `X-Forwarded-Port`: If the client did not provide this header or if the `TRUST_DOWNSTREAM_PROXY` environment variable is set to `false` (see below), this is set to the port of the server that accepted the client's request. Otherwise, the header is forwarded to the backend server unmodified.
   * `X-Original-URI`: Set to the original request URI.
+
+#### Trusting X-Forwarded-For
+
+`X-Forwarded-For` comes from the client and can be forged. `TRUST_X_FORWARDED_FOR` decides what `nginx-proxy` does with it:
+
+| Value | Behaviour |
+|---|---|
+| `none` | Ignored. The client's IP address is the address of the TCP connection, and the backend gets `X-Forwarded-For` set to it. Default when `TRUSTED_PROXIES` is not set. |
+| `trusted` | Believed only for requests from `TRUSTED_PROXIES` (see below); ignored for everyone else. Default when `TRUSTED_PROXIES` is set. |
+| `all` | Passed to the backend with the address of the TCP connection appended, as upstream `nginx-proxy` does. Any client can put any address in front, so use it only when every request comes through a proxy you control, or the backend itself picks the client address from the right end of the list. |
+
+Any other value is treated as `none`, with a warning at startup.
+
+`TRUSTED_PROXIES` lists the addresses of reverse proxies or load balancers in front of `nginx-proxy` (CIDR ranges or addresses, separated by commas or spaces):
+
+```console
+docker run -d -p 80:80 -e TRUSTED_PROXIES="10.0.0.0/8, 192.0.2.10" -v /var/run/docker.sock:/tmp/docker.sock:ro nginxproxy/nginx-proxy
+```
+
+In `trusted` mode the [realip module](https://nginx.org/en/docs/http/ngx_http_realip_module.html) takes the client address from `X-Forwarded-For` for requests arriving from those addresses, walking it from the right and stopping at the first address that is not trusted. That address is then used everywhere `$remote_addr` is: in the `X-Real-IP` and `X-Forwarded-For` headers sent to the backend, in access logs, and in `allow`/`deny` rules.
 
 #### Trusting Downstream Proxy Headers
 
@@ -479,7 +499,7 @@ proxy_set_header Host $http_host;
 proxy_set_header Upgrade $http_upgrade;
 proxy_set_header Connection $proxy_connection;
 proxy_set_header X-Real-IP $remote_addr;
-proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+proxy_set_header X-Forwarded-For $proxy_x_forwarded_for;
 proxy_set_header X-Forwarded-Host $proxy_x_forwarded_host;
 proxy_set_header X-Forwarded-Proto $proxy_x_forwarded_proto;
 proxy_set_header X-Forwarded-Ssl $proxy_x_forwarded_ssl;
